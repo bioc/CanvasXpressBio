@@ -13,6 +13,11 @@ cxboxplot(
   color = NULL,
   points = c("all", "sina", "jitter", "none"),
   assay = 1L,
+  comparisons = NULL,
+  test = c("t.test", "wilcox.test"),
+  paired = !is.null(connect),
+  correction = "BH",
+  annotate = c("padj", "p", "stars"),
   ...
 )
 }
@@ -41,6 +46,29 @@ scale to hundreds or thousands of points without overplotting.}
 
 \item{assay}{Assay to read, given as a name or index. Defaults to the first.}
 
+\item{comparisons}{Pairs of groups to compare with a significance bracket.
+`NULL` (the default) draws none; `TRUE` compares every pair; a list of
+length-two character vectors names specific pairs. To show p-values
+computed elsewhere (for example by `limma` or `DESeq2`), give a data frame
+with columns `group1`, `group2` and `p`, optionally `padj`, and, for a
+faceted plot, a column named as `segregate` holding the panel.}
+
+\item{test}{Test used for the brackets, `"t.test"` or `"wilcox.test"`.
+Ignored when `comparisons` is a data frame. With `segregate` the test is
+run separately within each panel.}
+
+\item{paired}{Logical; whether observations are matched by the `connect`
+column. Defaults to `TRUE` when `connect` is given. Subjects missing from
+either group are left out of that comparison.}
+
+\item{correction}{Multiple-testing correction, one of
+[stats::p.adjust.methods]. Applied across every bracket on the figure,
+unless `comparisons` already carries `padj`. Defaults to `"BH"`.}
+
+\item{annotate}{What each bracket prints: the adjusted p-value (`"padj"`,
+the default), the raw p-value (`"p"`), or significance stars (`"stars"`,
+from the adjusted p-value when there is one).}
+
 \item{...}{Additional CanvasXpress configuration passed to
 [canvasXpress::canvasXpress()].}
 }
@@ -63,5 +91,9 @@ se <- SummarizedExperiment::SummarizedExperiment(
         Condition = rep(c("Baseline", "Week 12"), 4),
         row.names = paste0("s", 1:8)))
 cxboxplot(se, feature = "IL6", group = "Condition", connect = "Subject")
+
+# Compare the two conditions with a paired t-test and draw the bracket
+cxboxplot(se, feature = "IL6", group = "Condition", connect = "Subject",
+    comparisons = TRUE, annotate = "p")
 
 }

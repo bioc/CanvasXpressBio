@@ -1,6 +1,6 @@
 Package: CanvasXpressBio
 Title: CanvasXpress Visualizations for Bioconductor Data Structures
-Version: 1.1.1
+Version: 1.1.2
 Authors@R:
     person("Isaac", "Neuhaus", email = "imnphd@gmail.com",
            role = c("aut", "cre"),
@@ -10,7 +10,8 @@ Description: Bridges the CanvasXpress interactive visualization library to core
     SummarizedExperiment, and any class that extends it such as
     SingleCellExperiment or DESeqDataSet, as an interactive CanvasXpress heatmap
     that carries its row and column annotations, together with a volcano helper
-    for differential-expression result tables. Charts are reproducible
+    for differential-expression result tables and a regional association
+    (LocusZoom) plot for GRanges. Charts are reproducible
     CanvasXpress widgets usable in R, R Markdown and Shiny.
 License: GPL-3
 Encoding: UTF-8
@@ -21,9 +22,12 @@ Depends:
 Imports:
     methods,
     stats,
-    canvasXpress (>= 1.70.3),
+    utils,
+    canvasXpress (>= 1.76.0),
     SummarizedExperiment,
     S4Vectors,
+    GenomicRanges,
+    IRanges,
     withr
 Suggests:
     SingleCellExperiment,

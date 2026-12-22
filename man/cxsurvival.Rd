@@ -10,6 +10,7 @@ cxsurvival(
   status = "status",
   group = NULL,
   tooltip = NULL,
+  pvalue = FALSE,
   ...
 )
 }
@@ -27,6 +28,10 @@ status (`1`/`TRUE` = event, `0`/`FALSE` = censored).}
 carry with each subject, so hovering a step or a censored observation
 shows that subject's metadata (for example age, sex or disease stage).
 `NULL` (the default) carries only the grouping column.}
+
+\item{pvalue}{Logical; when `TRUE` the log-rank p-value comparing the curves
+is printed on the plot. Needs a `group` with at least two levels. Defaults
+to `FALSE`.}
 
 \item{...}{Additional CanvasXpress configuration passed to
 [canvasXpress::canvasXpress()].}
@@ -46,6 +51,7 @@ cd <- data.frame(
     time   = c(5, 12, 18, 24, 7, 15, 22, 30),
     status = c(1, 1, 0, 1, 1, 0, 1, 0),
     arm    = rep(c("A", "B"), each = 4))
-cxsurvival(cd, time = "time", status = "status", group = "arm")
+cxsurvival(cd, time = "time", status = "status", group = "arm",
+    pvalue = TRUE)
 
 }

@@ -1,3 +1,20 @@
+# CanvasXpressBio 1.1.2
+
+* New `cxlocuszoom()` draws a regional association (LocusZoom) plot from
+  `GRanges`: association p-values against position, coloured by linkage
+  disequilibrium with the lead variant, over the gene models of the window, with
+  an optional recombination-rate line.
+* `cxboxplot()` gains `comparisons` to draw significance brackets between
+  groups. The p-values come from a paired or unpaired t-test or Wilcoxon test
+  run within each panel, or from a table computed elsewhere; `test`, `paired`,
+  `correction` and `annotate` control the test and what is printed.
+* `cxsurvival()` gains `pvalue` to print the log-rank p-value.
+* `makeDemoSE()` carries a simulated association locus in its `metadata()`.
+* Vignette: added a regional association section, and the paired boxplot now
+  draws its p-values with `comparisons`.
+* Require `canvasXpress (>= 1.76.0)`, which also corrects the Kaplan-Meier
+  log-rank p-value for tied times and early censoring.
+
 # CanvasXpressBio 1.1.1
 
 * New `cxpca()` draws a principal-component scatter of the samples (PC1 vs PC2

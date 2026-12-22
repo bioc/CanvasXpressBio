@@ -14,8 +14,9 @@ CanvasXpress heatmap carrying its row and column annotations; [cxvolcano()]
 draws a volcano plot from a differential-expression table; [cxsurvival()]
 draws a Kaplan-Meier curve from `colData`; [cxboxplot()] draws a paired
 boxplot of one feature with per-subject connections; [cxpca()] draws a
-principal-component scatter of the samples; and [cxcorrelation()] draws a
-sample- or feature-correlation heatmap.
+principal-component scatter of the samples; [cxcorrelation()] draws a
+sample- or feature-correlation heatmap; and [cxlocuszoom()] draws a regional
+association (LocusZoom) plot from `GRanges`.
 }
 \seealso{
 Useful links:

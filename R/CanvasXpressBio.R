@@ -8,13 +8,16 @@
 #' draws a volcano plot from a differential-expression table; [cxsurvival()]
 #' draws a Kaplan-Meier curve from `colData`; [cxboxplot()] draws a paired
 #' boxplot of one feature with per-subject connections; [cxpca()] draws a
-#' principal-component scatter of the samples; and [cxcorrelation()] draws a
-#' sample- or feature-correlation heatmap.
+#' principal-component scatter of the samples; [cxcorrelation()] draws a
+#' sample- or feature-correlation heatmap; and [cxlocuszoom()] draws a regional
+#' association (LocusZoom) plot from `GRanges`.
 #'
 #' @name CanvasXpressBio-package
 #' @keywords internal
 #' @importFrom methods setGeneric setMethod is
 #' @importFrom stats var rnorm runif rexp rbinom t.test setNames prcomp cor sd
+#' @importFrom stats wilcox.test p.adjust
+#' @importFrom utils combn
 #' @importFrom canvasXpress canvasXpress
 #' @importClassesFrom SummarizedExperiment SummarizedExperiment
 "_PACKAGE"
@@ -330,6 +333,9 @@ cxvolcano <- function(x, logfc = "log2FoldChange", pval = "padj",
 #'   carry with each subject, so hovering a step or a censored observation
 #'   shows that subject's metadata (for example age, sex or disease stage).
 #'   `NULL` (the default) carries only the grouping column.
+#' @param pvalue Logical; when `TRUE` the log-rank p-value comparing the curves
+#'   is printed on the plot. Needs a `group` with at least two levels. Defaults
+#'   to `FALSE`.
 #' @param ... Additional CanvasXpress configuration passed to
 #'   [canvasXpress::canvasXpress()].
 #'
@@ -340,12 +346,13 @@ cxvolcano <- function(x, logfc = "log2FoldChange", pval = "padj",
 #'     time   = c(5, 12, 18, 24, 7, 15, 22, 30),
 #'     status = c(1, 1, 0, 1, 1, 0, 1, 0),
 #'     arm    = rep(c("A", "B"), each = 4))
-#' cxsurvival(cd, time = "time", status = "status", group = "arm")
+#' cxsurvival(cd, time = "time", status = "status", group = "arm",
+#'     pvalue = TRUE)
 #'
 #' @importFrom SummarizedExperiment colData
 #' @export
 cxsurvival <- function(object, time = "time", status = "status",
-    group = NULL, tooltip = NULL, ...) {
+    group = NULL, tooltip = NULL, pvalue = FALSE, ...) {
     cd <- if (methods::is(object, "SummarizedExperiment")) {
         as.data.frame(SummarizedExperiment::colData(object))
     } else {
@@ -356,6 +363,11 @@ cxsurvival <- function(object, time = "time", status = "status",
         missing <- setdiff(needed, colnames(cd))
         stop("Columns ", paste(sQuote(missing), collapse = ", "),
             " are missing from the survival data.", call. = FALSE)
+    }
+    if (isTRUE(pvalue) &&
+        (is.null(group) || length(unique(stats::na.omit(cd[[group]]))) < 2)) {
+        stop("'pvalue = TRUE' needs a 'group' with at least two levels.",
+            call. = FALSE)
     }
 
     # CanvasXpress reads a Kaplan-Meier curve from a plot whose variables
@@ -383,6 +395,7 @@ cxsurvival <- function(object, time = "time", status = "status",
         group_args <- list(varAnnot = var_annot)
         if (!is.null(group)) group_args$colorBy <- group
     }
+    if (isTRUE(pvalue)) group_args$kmPvalue <- TRUE
 
     do.call(canvasXpress::canvasXpress, c(
         list(
@@ -397,6 +410,106 @@ cxsurvival <- function(object, time = "time", status = "status",
             showKMMedianSurvivalTime = TRUE),
         group_args,
         list(...)))
+}
+
+
+# All pairs of groups, the pairs the user named, or (for a data frame) the
+# pairs in its rows, as a list of length-two character vectors.
+.cxPairs <- function(comparisons, levels) {
+    pairs <- if (isTRUE(comparisons)) {
+        utils::combn(levels, 2, simplify = FALSE)
+    } else if (is.data.frame(comparisons)) {
+        Map(c, as.character(comparisons$group1),
+            as.character(comparisons$group2), USE.NAMES = FALSE)
+    } else if (is.list(comparisons)) {
+        lapply(comparisons, as.character)
+    } else {
+        list(as.character(comparisons))
+    }
+    if (!all(lengths(pairs) == 2L)) {
+        stop("Each comparison must name exactly two groups.", call. = FALSE)
+    }
+    unknown <- setdiff(unlist(pairs), levels)
+    if (length(unknown)) {
+        stop("Unknown groups in 'comparisons': ",
+            paste(sQuote(unknown), collapse = ", "), ".", call. = FALSE)
+    }
+    pairs
+}
+
+
+# Raw p-value for one pair of groups. `d` holds value / group / subject; a
+# paired test matches the two groups on subject. NA when it cannot be computed.
+.cxPairP <- function(d, pair, test, paired) {
+    a <- d[d$group == pair[1], , drop = FALSE]
+    b <- d[d$group == pair[2], , drop = FALSE]
+    if (paired) {
+        if (anyDuplicated(a$subject) || anyDuplicated(b$subject)) {
+            stop("A paired test needs one observation per subject in each ",
+                "group; use 'paired = FALSE'.", call. = FALSE)
+        }
+        both <- intersect(a$subject, b$subject)
+        a <- a[match(both, a$subject), , drop = FALSE]
+        b <- b[match(both, b$subject), , drop = FALSE]
+    }
+    fun <- if (test == "t.test") stats::t.test else stats::wilcox.test
+    tryCatch(fun(a$value, b$value, paired = paired)$p.value,
+        error = function(e) NA_real_)
+}
+
+
+# One row per bracket: group1, group2, p and (when faceted) panel. A data frame
+# supplies its own p-values; otherwise they are tested here, panel by panel.
+.cxCompare <- function(d, comparisons, levels, test, paired, segregate) {
+    pairs <- .cxPairs(comparisons, levels)
+    out <- data.frame(
+        group1 = vapply(pairs, `[`, character(1), 1L),
+        group2 = vapply(pairs, `[`, character(1), 2L),
+        stringsAsFactors = FALSE)
+    if (is.data.frame(comparisons)) {
+        out$p <- as.numeric(comparisons$p)
+        out$padj <- comparisons$padj
+        if (!is.null(segregate) && segregate %in% colnames(comparisons)) {
+            out$panel <- as.character(comparisons[[segregate]])
+        }
+        return(out)
+    }
+    test_all <- function(x) {
+        vapply(pairs, function(pair) .cxPairP(x, pair, test, paired),
+            numeric(1))
+    }
+    if (is.null(segregate)) {
+        out$p <- test_all(d)
+        return(out)
+    }
+    do.call(rbind, lapply(unique(d$panel[!is.na(d$panel)]), function(v) {
+        cbind(out, p = test_all(d[d$panel %in% v, , drop = FALSE]),
+            panel = v, stringsAsFactors = FALSE)
+    }))
+}
+
+
+# CanvasXpress `statInference` configuration for the comparison table. The
+# adjustment runs in R across every bracket on the figure (all panels).
+.cxBracketArgs <- function(cmp, correction, annotate) {
+    dropped <- is.na(cmp$p)
+    if (any(dropped)) {
+        warning(sum(dropped), " comparison(s) without a p-value were dropped.",
+            call. = FALSE)
+        cmp <- cmp[!dropped, , drop = FALSE]
+    }
+    if (!nrow(cmp)) return(list())
+    if (is.null(cmp$padj) && correction != "none") {
+        cmp$padj <- stats::p.adjust(cmp$p, correction)
+    }
+    brackets <- lapply(seq_len(nrow(cmp)), function(i) {
+        b <- list(groups = list(cmp$group1[i], cmp$group2[i]), p = cmp$p[i])
+        if (!is.null(cmp$padj)) b$padj <- cmp$padj[i]
+        if (!is.null(cmp$panel)) b$scope <- cmp$panel[i]
+        b
+    })
+    list(showStatInference = TRUE,
+        statInference = list(comparisons = brackets, annotate = annotate))
 }
 
 
@@ -424,6 +537,24 @@ cxsurvival <- function(object, time = "time", status = "status",
 #'   randomly, and `"none"` draws boxes only. The beeswarm and jitter layouts
 #'   scale to hundreds or thousands of points without overplotting.
 #' @param assay Assay to read, given as a name or index. Defaults to the first.
+#' @param comparisons Pairs of groups to compare with a significance bracket.
+#'   `NULL` (the default) draws none; `TRUE` compares every pair; a list of
+#'   length-two character vectors names specific pairs. To show p-values
+#'   computed elsewhere (for example by `limma` or `DESeq2`), give a data frame
+#'   with columns `group1`, `group2` and `p`, optionally `padj`, and, for a
+#'   faceted plot, a column named as `segregate` holding the panel.
+#' @param test Test used for the brackets, `"t.test"` or `"wilcox.test"`.
+#'   Ignored when `comparisons` is a data frame. With `segregate` the test is
+#'   run separately within each panel.
+#' @param paired Logical; whether observations are matched by the `connect`
+#'   column. Defaults to `TRUE` when `connect` is given. Subjects missing from
+#'   either group are left out of that comparison.
+#' @param correction Multiple-testing correction, one of
+#'   [stats::p.adjust.methods]. Applied across every bracket on the figure,
+#'   unless `comparisons` already carries `padj`. Defaults to `"BH"`.
+#' @param annotate What each bracket prints: the adjusted p-value (`"padj"`,
+#'   the default), the raw p-value (`"p"`), or significance stars (`"stars"`,
+#'   from the adjusted p-value when there is one).
 #' @param ... Additional CanvasXpress configuration passed to
 #'   [canvasXpress::canvasXpress()].
 #'
@@ -439,12 +570,30 @@ cxsurvival <- function(object, time = "time", status = "status",
 #'         row.names = paste0("s", 1:8)))
 #' cxboxplot(se, feature = "IL6", group = "Condition", connect = "Subject")
 #'
+#' # Compare the two conditions with a paired t-test and draw the bracket
+#' cxboxplot(se, feature = "IL6", group = "Condition", connect = "Subject",
+#'     comparisons = TRUE, annotate = "p")
+#'
 #' @importFrom SummarizedExperiment assay colData
 #' @export
 cxboxplot <- function(object, feature, group, segregate = NULL,
     connect = NULL, color = NULL, points = c("all", "sina", "jitter", "none"),
-    assay = 1L, ...) {
+    assay = 1L, comparisons = NULL, test = c("t.test", "wilcox.test"),
+    paired = !is.null(connect), correction = "BH",
+    annotate = c("padj", "p", "stars"), ...) {
     points <- match.arg(points)
+    test <- match.arg(test)
+    annotate <- match.arg(annotate)
+    correction <- match.arg(correction, stats::p.adjust.methods)
+    if (isTRUE(paired) && is.null(connect)) {
+        stop("'paired = TRUE' needs 'connect' to match the subjects.",
+            call. = FALSE)
+    }
+    if (is.data.frame(comparisons) &&
+        !all(c("group1", "group2", "p") %in% colnames(comparisons))) {
+        stop("'comparisons' needs the columns group1, group2 and p.",
+            call. = FALSE)
+    }
     if (!methods::is(object, "SummarizedExperiment")) {
         stop("'object' must be a SummarizedExperiment.", call. = FALSE)
     }
@@ -498,6 +647,14 @@ cxboxplot <- function(object, feature, group, segregate = NULL,
         box_args$connectByWidth <- 1
     }
     if (!is.null(color)) box_args$colorBy <- color
+    if (!is.null(comparisons) && !isFALSE(comparisons)) {
+        d <- data.frame(value = mat[1L, ], group = smp_annot[[group]])
+        if (!is.null(connect)) d$subject <- smp_annot[[connect]]
+        if (!is.null(segregate)) d$panel <- smp_annot[[segregate]]
+        levels <- unique(d$group[!is.na(d$group)])
+        cmp <- .cxCompare(d, comparisons, levels, test, paired, segregate)
+        box_args <- c(box_args, .cxBracketArgs(cmp, correction, annotate))
+    }
 
     do.call(canvasXpress::canvasXpress, c(
         list(data = mat, smpAnnot = smp_annot),
@@ -734,11 +891,14 @@ cxcorrelation <- function(object, assay = 1L,
 #' `deResults` is a differential-expression table (the twelve markers among a
 #' synthetic genome-wide background) for [cxvolcano()], and `albPaired` holds
 #' the per-cohort paired t-test p-values for the `ALB` marker shown by
-#' [cxboxplot()]. The random draws are seeded reproducibly with
+#' [cxboxplot()]. `locus` is a list of `GRanges` (`gwas`, `genes`, `exons`) and
+#' a recombination-rate table (`recomb`) for [cxlocuszoom()]; the variants, gene
+#' models and coordinates in it are simulated and do not describe a real
+#' region. The random draws are seeded reproducibly with
 #' [withr::with_seed()], so the object is identical on every call.
 #'
-#' @return A [SummarizedExperiment::SummarizedExperiment] with `deResults` and
-#'   `albPaired` in its `metadata()`.
+#' @return A [SummarizedExperiment::SummarizedExperiment] with `deResults`,
+#'   `albPaired` and `locus` in its `metadata()`.
 #'
 #' @examples
 #' se <- makeDemoSE()
@@ -759,7 +919,8 @@ makeDemoSE <- function() {
 
     S4Vectors::metadata(se) <- list(
         deResults = d$de,
-        albPaired = c("Cohort A" = d$pA, "Cohort B" = d$pB))
+        albPaired = c("Cohort A" = d$pA, "Cohort B" = d$pB),
+        locus     = withr::with_seed(2, .demoLocus()))
     se
 }
 

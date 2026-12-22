@@ -170,3 +170,12 @@ test_that("cxcorrelation can correlate features", {
     expect_equal(length(w$x$data$y$vars), 6)
     expect_equal(length(w$x$data$y$smps), 6)
 })
+
+test_that("cxsurvival pvalue switches on the log-rank p-value", {
+    cd <- data.frame(time = c(5, 12, 18, 24, 7, 15, 22, 30),
+                     status = c(1, 1, 0, 1, 1, 0, 1, 0),
+                     arm = rep(c("A", "B"), each = 4))
+    expect_null(cxsurvival(cd, group = "arm")$x$config$kmPvalue)
+    expect_true(cxsurvival(cd, group = "arm", pvalue = TRUE)$x$config$kmPvalue)
+    expect_error(cxsurvival(cd, pvalue = TRUE), "at least two levels")
+})

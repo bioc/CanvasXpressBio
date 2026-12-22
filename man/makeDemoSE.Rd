@@ -7,8 +7,8 @@
 makeDemoSE()
 }
 \value{
-A [SummarizedExperiment::SummarizedExperiment] with `deResults` and
-  `albPaired` in its `metadata()`.
+A [SummarizedExperiment::SummarizedExperiment] with `deResults`,
+  `albPaired` and `locus` in its `metadata()`.
 }
 \description{
 Assembles a small, self-contained `SummarizedExperiment` so the vignette can
@@ -25,7 +25,10 @@ The derived analyses that the other figures need are attached to the object's
 `deResults` is a differential-expression table (the twelve markers among a
 synthetic genome-wide background) for [cxvolcano()], and `albPaired` holds
 the per-cohort paired t-test p-values for the `ALB` marker shown by
-[cxboxplot()]. The random draws are seeded reproducibly with
+[cxboxplot()]. `locus` is a list of `GRanges` (`gwas`, `genes`, `exons`) and
+a recombination-rate table (`recomb`) for [cxlocuszoom()]; the variants, gene
+models and coordinates in it are simulated and do not describe a real
+region. The random draws are seeded reproducibly with
 [withr::with_seed()], so the object is identical on every call.
 }
 \examples{
